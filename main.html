@@ -5,16 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#F1ECE1">
 <meta name="description" content="Outil simple pour planifier sa semaine, du mardi au samedi, de 09:30 à 23:30, et l'exporter en PDF. Fonctionne entièrement hors ligne.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-src 'self' about:blank; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>Emploi du temps</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2326203F'/><path d='M12 6v20M20 6v20M6 12h20M6 20h20' stroke='%23F1ECE1' stroke-width='1.8' opacity='.85'/><circle cx='24' cy='8' r='3' fill='%23F59E0B'/></svg>">
 <!--
-  Rendu : CSS Grid à l'écran (sticky + spans + hauteurs fiables partout), squelette statique,
-  cellules clonées depuis <template>. Un vrai <table> est dédié à l'export/impression.
-  Sélecteur de date : champ natif superposé (invisible), ouverture via showPicker(), une seule icône.
-  Division : ≤ 3 h → créneaux d'une heure ; > 3 h → deux moitiés. Bouton toujours présent, grisé si impossible.
-  Fusion : libellés identiques → un seul ; différents → concaténation.
-  En-tête : jour / numéro / mois en police et taille identiques.
+  Écran : CSS Grid (sticky + spans fiables), squelette statique, cellules clonées depuis <template>.
+  Export PDF : feuille d'impression dédiée dans le document (window.print), identique partout.
+  Fusion à l'impression : périodes adjacentes de même libellé NON VIDE → une seule cellule rowspan.
+  Exception : les périodes sans texte (vides ou croisées) ne fusionnent jamais et apparaissent
+  exactement comme à l'écran. Les données ne sont jamais modifiées par l'export.
 -->
 <style>
 /* ============ JETONS ============ */
@@ -175,8 +174,6 @@ main{flex:1;min-height:0;display:flex;
 .cell input:hover:not(:disabled){background:rgba(243,237,225,.75)}
 .cell input:focus{outline:none;background:var(--paper2)}
 .cell input:focus-visible{outline:none}
-.pval{display:none}
-.print-head{display:none}
 
 /* actions */
 .acts{position:absolute;top:4px;left:4px;z-index:6;display:grid;grid-template-columns:repeat(2,26px);gap:2px}
@@ -249,24 +246,35 @@ noscript{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justi
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
 
-/* ============ IMPRESSION NAVIGATEUR (secours) ============ */
+/* ============ FEUILLE D'IMPRESSION (PDF) — masquée à l'écran ============ */
+#printSheet{display:none}
 @media print{
   @page{size:A4 landscape;margin:8mm}
-  body{overflow:visible;background:#fff}
-  .top,.act,.acts,.hbadge,.strip,.memwarn,.sr-only,.tpill{display:none!important}
-  .print-head{display:block;font-family:var(--disp);font-weight:700;font-size:14px;color:#26203F;margin:0 0 6px}
-  .app{height:auto;display:block}
-  main{padding:0;display:block}
-  .sheet{box-shadow:none;border-radius:0;border:0;animation:none}
-  .sheet-scroll{overflow:visible}
-  .grid{min-width:0;grid-template-columns:60px repeat(5,1fr);grid-template-rows:auto;grid-auto-rows:auto}
-  .corner,.dhead,.gutter{position:static;animation:none}
-  .cell{animation:none;padding:3px 5px;break-inside:avoid}
-  .cell input{display:none!important}
-  .pval{display:block;font-size:9px;font-weight:600;text-align:center;overflow-wrap:break-word;color:#26203F}
-  .cell.off .pval{color:#67625A}
-  .dur{font-size:8px}
-  *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  html,body{height:auto;overflow:visible;background:#fff}
+  .app,.sr-only,noscript{display:none!important}
+  #printSheet{display:block;font-family:Helvetica,Arial,sans-serif;color:#26203F}
+  #printSheet *{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  #printSheet .head{border-bottom:1.5pt solid #26203F;padding-bottom:2mm;margin-bottom:3mm}
+  #printSheet h1{font-size:15pt;margin:0 0 1mm;font-weight:700;letter-spacing:.2pt}
+  #printSheet .sub{font-size:8.5pt;color:#5F5878;margin:0}
+  #printSheet table{width:100%;border-collapse:collapse;table-layout:fixed}
+  #printSheet thead{display:table-header-group}
+  #printSheet tr{page-break-inside:avoid;break-inside:avoid}
+  #printSheet thead tr{height:9mm}
+  #printSheet th{background:#26203F;color:#fff;font-size:10pt;font-weight:700;padding:1.5mm 1mm;
+    border:0.5pt solid #26203F;text-align:center;vertical-align:middle}
+  #printSheet th.t{width:20mm;font-size:8.5pt;letter-spacing:.5pt}
+  #printSheet td{border:0.5pt solid #C7B89C;font-size:11pt;line-height:1.15;padding:1mm 2mm;
+    text-align:center;vertical-align:middle;position:relative;background:#fff}
+  #printSheet td.t{background:#F3EDE1;font-family:"Courier New",monospace;width:20mm;font-size:9pt;height:11mm}
+  #printSheet td.t b{font-size:9.5pt;display:block}
+  #printSheet td.t span{font-size:7pt;color:#5F5878}
+  #printSheet td.off{background:#EDE8DE;color:#67625A}
+  #printSheet .a{font-weight:600;overflow-wrap:break-word;word-wrap:break-word}
+  #printSheet .x{position:absolute;left:1.5mm;top:1.5mm;width:calc(100% - 3mm);height:calc(100% - 3mm);opacity:.55}
+  #printSheet td.day .x{opacity:.62}
+  #printSheet footer{display:flex;justify-content:space-between;align-items:center;font-size:7.5pt;color:#5F5878;margin-top:3mm}
+  #printSheet .lg{display:flex;align-items:center;gap:2mm}
 }
 </style>
 </head>
@@ -310,7 +318,7 @@ noscript{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justi
               <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>
               <span class="lbl-opt">Effacer</span>
             </button>
-            <button class="btn-export" id="exportBtn" type="button" title="Ouvrir l'aperçu d'impression — choisissez « Enregistrer en PDF » · les créneaux et les journées croisés restent croisés">
+            <button class="btn-export" id="exportBtn" type="button" title="Ouvrir l'aperçu d'impression — choisissez « Enregistrer en PDF » · les périodes adjacentes de même libellé sont fusionnées ; les créneaux sans texte restent séparés, comme à l'écran">
               <svg viewBox="0 0 24 24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v10m0 0 4-4m-4 4-4-4"/><path d="M4 17v3h16v-3"/></svg>
               <span class="full">Exporter&nbsp;PDF</span><span class="short">PDF</span>
             </button>
@@ -318,7 +326,6 @@ noscript{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justi
         </header>
 
         <div class="memwarn" id="memWarn" hidden role="status">⚠ Mode mémoire : le stockage local est indisponible — vos modifications ne seront pas conservées après fermeture.</div>
-        <div class="print-head" id="printHead" aria-hidden="true"></div>
 
         <!-- ======= GRILLE : squelette statique ; cellules clonées depuis <template> ======= -->
         <div class="grid" id="grid">
@@ -372,12 +379,14 @@ noscript{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justi
   </main>
 </div>
 
+<!-- Feuille d'impression : remplie avant chaque impression, invisible à l'écran -->
+<div id="printSheet" aria-hidden="true"></div>
+
 <!-- Modèle de cellule : source unique de la structure, cloné et rempli par le JS -->
 <template id="cellTpl">
   <div class="cell">
     <span class="dur"></span>
     <input class="l1" type="text" maxlength="120" enterkeyhint="next" autocomplete="off" spellcheck="false" placeholder="Planifier…">
-    <div class="pval" aria-hidden="true"></div>
     <div class="acts">
       <button class="act x" type="button" data-act="x">
         <svg viewBox="0 0 24 24" aria-hidden="true"><g class="i-free"><circle cx="12" cy="12" r="8"/><path d="M7 17 17 7"/></g><g class="i-x"><path d="M6 6l12 12M18 6 6 18"/></g></svg>
@@ -469,7 +478,7 @@ const $=function(id){return document.getElementById(id);};
 const grid=$('grid'), cellTpl=$('cellTpl'), scroller=$('scroller'), pick=$('pick'), peekVal=$('peekVal'),
       wkNum=$('wkNum'), wkRange=$('wkRange'), weekTitle=$('weekTitle'),
       undoBtn=$('undoBtn'), clearBtn=$('clearBtn'),
-      exportBtn=$('exportBtn'), live=$('live'), printHead=$('printHead'), memWarn=$('memWarn');
+      exportBtn=$('exportBtn'), live=$('live'), memWarn=$('memWarn'), printSheet=$('printSheet');
 const HEADS={};VD.forEach(function(d){HEADS[d]=grid.querySelector('[data-day="'+d+'"]');});
 
 function announce(msg){live.textContent='';live.textContent=msg;}
@@ -656,7 +665,6 @@ function makeCell(d,vi,s,e,hasNext,w){
   inp.dataset.d=d;inp.dataset.k=s;
   inp.value=c.a||'';inp.disabled=off;
   inp.setAttribute('aria-label',aria);
-  cell.querySelector('.pval').textContent=c.a||'';
   const bx=cell.querySelector('.act.x');
   bx.setAttribute('aria-pressed',String(off));
   bx.setAttribute('aria-label',aria+(off?', rétablir le créneau':', marquer non attribué'));
@@ -725,8 +733,8 @@ function toggleCell(d,k){
   const c=ensureCell(d,k);c.x=!c.x;
   const el=grid.querySelector('[data-cell="'+d+'-'+k+'"]');
   if(el){
-    const inp=el.querySelector('.l1'), pv=el.querySelector('.pval');
-    if(c.x){c.a='';if(inp)inp.value='';if(pv)pv.textContent='';}
+    const inp=el.querySelector('.l1');
+    if(c.x){c.a='';if(inp)inp.value='';}
     el.classList.toggle('off',c.x);
     if(inp)inp.disabled=c.x;
     syncX(el,d,k,c);syncClear(el,c);
@@ -745,9 +753,8 @@ function clearPeriod(d,k){
   const el=grid.querySelector('[data-cell="'+d+'-'+k+'"]');
   if(el){
     el.classList.remove('off');
-    const inp=el.querySelector('.l1'), pv=el.querySelector('.pval');
+    const inp=el.querySelector('.l1');
     if(inp){inp.value='';inp.disabled=false;}
-    if(pv)pv.textContent='';
     syncX(el,d,k,w.cells[d+'-'+k]);syncClear(el,w.cells[d+'-'+k]);
     if(inp)inp.focus();
   }
@@ -786,15 +793,15 @@ function mergePeriod(d,k){
     let a;
     if(!ta)a=tb;
     else if(!tb)a=ta;
-    else if(ta===tb)a=ta;                       /* identical → keep a single copy */
-    else a=ta+' — '+tb;                         /* different → concatenate, no loss */
+    else if(ta===tb)a=ta;                       /* identiques → une seule copie */
+    else a=ta+' — '+tb;                         /* différents → concaténation, sans perte */
     merged={a:a,x:!!(cur.x&&nx.x)};
   }
   w.cells[d+'-'+k]=merged;
   delete w.cells[d+'-'+next];                    /* pas de clé orpheline */
   w.parts[d]=starts.filter(function(_,j){return j!==i+1;});
   markDirty();render();
-  const first=grid.querySelector('[data-cell="'+d+'-'+k+'"] .l1');
+  const first=grid.querySelector('[data-cell="'+d+'-"+k+""] .l1');
   if(first&&!first.disabled)first.focus();
   announce('Créneaux fusionnés');
 }
@@ -820,9 +827,7 @@ grid.addEventListener('input',function(e){
   if(!e.isComposing&&(editKey!==sig||now-editTime>1200))pushHistory('saisie');
   editKey=sig;editTime=now;
   const c=ensureCell(d,k);c.a=t.value;
-  const cell=t.closest('[data-cell]');
-  const pv=cell&&cell.querySelector('.pval');if(pv)pv.textContent=t.value;
-  syncClear(cell,c);
+  syncClear(t.closest('[data-cell]'),c);
   markDirty();syncButtons();
 });
 grid.addEventListener('click',function(e){
@@ -915,7 +920,6 @@ function setWeek(date){
   const w=isoWeek(monday),tue=addDays(monday,1),sat=addDays(monday,5);
   wkNum.innerHTML='Semaine <em>'+w+'</em>';
   wkRange.textContent=fmtSpanShort(tue,sat)+' · 09:30 – 23:30';
-  printHead.textContent='Semaine '+w+' · '+fmtSpan(tue,sat)+' · 09:30 – 23:30 · du mardi au samedi';
   document.title='Emploi du temps — Semaine '+w+' · '+shortSpan(tue,sat);
   weekTitle.classList.remove('swap');void weekTitle.offsetWidth;weekTitle.classList.add('swap');
   render(true);
@@ -939,8 +943,22 @@ function checkDay(){
   if(tk!==lastTodayKey){lastTodayKey=tk;rerender();}
 }
 
-/* ================= EXPORT PDF (tableau dédié à l'impression) ================= */
-function buildPrintHTML(){
+/* ================= EXPORT PDF =================
+   Fusion à l'impression : périodes adjacentes de même libellé NON VIDE → une seule cellule.
+   Exception : les périodes sans texte (vides ou croisées) ne fusionnent jamais — elles
+   apparaissent exactement comme à l'écran. Les données restent inchangées. */
+function dayRuns(w,d){
+  const starts=startsOf(w,d), runs=[];
+  for(let i=0;i<starts.length;i++){
+    const s=starts[i], e=endOf(starts,i), c=w.cells[d+'-'+s]||{a:'',x:false};
+    const a=(c.a||'').trim(), x=!!c.x;
+    const last=runs[runs.length-1];
+    if(last && a!=='' && last.a===a && last.x===x)last.e=e;   /* même libellé non vide → fusion */
+    else runs.push({s:s,e:e,a:a,x:x});                        /* sans texte → jamais fusionné */
+  }
+  return runs;
+}
+function printMarkup(){
   const w=weekData(),wk=isoWeek(monday),now=new Date();
   const tue=addDays(monday,1),sat=addDays(monday,5);
   const titre='Semaine '+wk+' · '+fmtSpan(tue,sat);
@@ -948,83 +966,37 @@ function buildPrintHTML(){
   let heads='<th class="t">HEURE</th>';
   VD.forEach(function(d){const date=addDays(monday,d);heads+='<th>'+DAYS[d]+' '+date.getDate()+' '+MONTHS_S[date.getMonth()]+'</th>';});
 
+  const runAt={};
+  VD.forEach(function(d){const m=new Map();dayRuns(w,d).forEach(function(r){m.set(r.s,r);});runAt[d]=m;});
   const covered={};VD.forEach(function(d){covered[d]=new Set();});
   let rowsHtml='';
   for(let p=0;p<N_P;p++){
     rowsHtml+='<tr><td class="t"><b>'+P_START[p]+'</b><span>– '+P_END[p]+'</span></td>';
     for(const d of VD){
       if(covered[d].has(p))continue;
-      if(p===0&&dayFullyCrossed(d,w)){
-        for(let q=0;q<N_P;q++)covered[d].add(q);
-        rowsHtml+='<td class="off day" rowspan="'+N_P+'">'+CROSS_SVG+'</td>';
-        continue;
-      }
-      const starts=startsOf(w,d),i=starts.indexOf(p),e=endOf(starts,i);
-      for(let q=p;q<e;q++)covered[d].add(q);
-      const c=w.cells[d+'-'+p]||{},off=!!c.x,dur=e-p;
-      rowsHtml+='<td class="'+(off?'off':'')+'" rowspan="'+dur+'"><div class="a">'+esc(c.a||'')+'</div>'+(off?CROSS_SVG:'')+'</td>';
+      const r=runAt[d].get(p);
+      for(let q=p;q<r.e;q++)covered[d].add(q);
+      const dur=r.e-p, whole=(p===0&&dur===N_P);
+      rowsHtml+='<td class="'+(r.x?'off':'')+(whole?' day':'')+'" rowspan="'+dur+'"><div class="a">'+esc(r.a)+'</div>'+(r.x?CROSS_SVG:'')+'</td>';
     }
     rowsHtml+='</tr>';
   }
-  const body='<table><thead><tr>'+heads+'</tr></thead><tbody>'+rowsHtml+'</tbody></table>';
-
   const stamp='Généré le '+now.getDate()+' '+MONTHS_S[now.getMonth()]+' '+now.getFullYear()+' à '+pad(now.getHours())+':'+pad(now.getMinutes());
   const crossSmall='<svg width="14" height="9" viewBox="0 0 22 14" aria-hidden="true"><rect x=".5" y=".5" width="21" height="13" rx="2" fill="#EDE8DE" stroke="#B0483F" stroke-opacity=".45"/><path d="M2.5 2.5 19.5 11.5M19.5 2.5 2.5 11.5" stroke="#B0483F" stroke-width="1.2" opacity=".75"/></svg>';
-  return '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>semaine-'+wk+'-'+key+'</title><style>'+
-    '@page{size:A4 landscape;margin:8mm}'+
-    '*{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}'+
-    'body{font-family:Helvetica,Arial,sans-serif;color:#26203F;margin:0}'+
-    '.head{border-bottom:1.5pt solid #26203F;padding-bottom:2mm;margin-bottom:3mm}'+
-    'h1{font-size:15pt;margin:0 0 1mm;font-weight:700;letter-spacing:.2pt}'+
-    '.sub{font-size:8.5pt;color:#5F5878;margin:0}'+
-    'table{width:100%;border-collapse:collapse;table-layout:fixed}'+
-    'thead{display:table-header-group}'+
-    'tr{page-break-inside:avoid;break-inside:avoid}'+
-    'thead tr{height:9mm}'+
-    'th{background:#26203F;color:#fff;font-size:10pt;font-weight:700;padding:1.5mm 1mm;border:0.5pt solid #26203F;text-align:center;vertical-align:middle}'+
-    'th.t{width:20mm;font-size:8.5pt;letter-spacing:.5pt}'+
-    'td{border:0.5pt solid #C7B89C;font-size:11pt;line-height:1.15;padding:1mm 2mm;text-align:center;vertical-align:middle;position:relative;background:#fff}'+
-    'td.t{background:#F3EDE1;font-family:"Courier New",monospace;width:20mm;font-size:9pt;height:11mm}'+
-    'td.t b{font-size:9.5pt;display:block}'+
-    'td.t span{font-size:7pt;color:#5F5878}'+
-    'td.off{background:#EDE8DE;color:#67625A}'+
-    '.a{font-weight:600;overflow-wrap:break-word;word-wrap:break-word}'+
-    '.x{position:absolute;left:1.5mm;top:1.5mm;width:calc(100% - 3mm);height:calc(100% - 3mm);opacity:.55}'+
-    'td.day .x{opacity:.62}'+
-    'footer{display:flex;justify-content:space-between;align-items:center;font-size:7.5pt;color:#5F5878;margin-top:3mm}'+
-    '.lg{display:flex;align-items:center;gap:2mm}'+
-    '</style></head><body>'+
-    '<div class="head"><h1>'+esc(titre)+'</h1><p class="sub">09:30 – 23:30 · du mardi au samedi</p></div>'+
-    body+
-    '<footer><span class="lg">'+crossSmall+' Croisé = volontairement non attribué (créneau ou journée entière)</span><span>'+stamp+'</span></footer>'+
-    '</body></html>';
+  return '<div class="head"><h1>'+esc(titre)+'</h1><p class="sub">09:30 – 23:30 · du mardi au samedi</p></div>'+
+    '<table><thead><tr>'+heads+'</tr></thead><tbody>'+rowsHtml+'</tbody></table>'+
+    '<footer><span class="lg">'+crossSmall+' Croisé = volontairement non attribué (créneau ou journée entière)</span><span>'+stamp+'</span></footer>';
 }
-function isIOS(){
-  return /iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-}
+function buildPrintSheet(){printSheet.innerHTML=printMarkup();}
+window.addEventListener('beforeprint',buildPrintSheet);
 exportBtn.addEventListener('click',function(){
   if(printing)return;
-  /* iOS : l'impression d'iframe n'est pas fiable → secours sur le document principal */
-  if(isIOS()||typeof window.print!=='function'){try{window.print();}catch(e){}return;}
   printing=true;exportBtn.disabled=true;
-  const frame=document.createElement('iframe');
-  frame.setAttribute('aria-hidden','true');frame.setAttribute('tabindex','-1');
-  frame.style.cssText='position:fixed;left:-10000px;top:0;width:297mm;height:210mm;border:0;opacity:0;pointer-events:none';
-  document.body.appendChild(frame);
-  let done=false;
-  const cleanup=function(){
-    if(done)return;done=true;printing=false;exportBtn.disabled=false;
-    setTimeout(function(){if(frame.parentNode)frame.parentNode.removeChild(frame);},400);
-  };
-  try{
-    const fdoc=frame.contentDocument||frame.contentWindow.document;
-    fdoc.open();fdoc.write(buildPrintHTML());fdoc.close();
-    frame.contentWindow.addEventListener('afterprint',cleanup,{once:true});
-    setTimeout(function(){
-      try{frame.contentWindow.focus();frame.contentWindow.print();}catch(e){cleanup();}
-    },150);
-    setTimeout(cleanup,120000);                  /* filet de sécurité si afterprint ne se déclenche pas */
-  }catch(e){cleanup();}
+  buildPrintSheet();
+  const done=function(){if(!printing)return;printing=false;exportBtn.disabled=false;};
+  window.addEventListener('afterprint',done,{once:true});
+  try{window.print();}catch(e){}
+  setTimeout(done,1000);
 });
 
 /* ================= GLOBAL ================= */
