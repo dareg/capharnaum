@@ -12,7 +12,9 @@
   Rendu : CSS Grid à l'écran (sticky + spans + hauteurs fiables partout), squelette statique,
   cellules clonées depuis <template>. Un vrai <table> est dédié à l'export/impression.
   Sélecteur de date : champ natif superposé (invisible), ouverture via showPicker(), une seule icône.
-  Division : ≤ 3 h → créneaux d'une heure ; > 3 h → deux moitiés (6 h → 3 h + 3 h).
+  Division : ≤ 3 h → créneaux d'une heure ; > 3 h → deux moitiés. Bouton toujours présent, grisé si impossible.
+  Fusion : libellés identiques → un seul ; différents → concaténation.
+  En-tête : jour / numéro / mois en police et taille identiques.
 -->
 <style>
 /* ============ JETONS ============ */
@@ -130,10 +132,9 @@ main{flex:1;min-height:0;display:flex;
 .dhead{position:sticky;top:0;z-index:30;background:var(--paper2);
   box-shadow:0 1px 0 var(--sep);
   display:flex;align-items:center;justify-content:center;padding:3px 6px}
-.dline{display:flex;align-items:baseline;justify-content:center;gap:5px;min-width:0}
-.dhead .dn{font-size:9.5px;font-weight:700;letter-spacing:1.6px;color:var(--ink2)}
-.dhead .dd{font-family:var(--disp);font-weight:700;font-size:16px;line-height:1.1;color:var(--ink)}
-.dhead .dmo{font-size:8px;font-weight:600;letter-spacing:1px;color:var(--ink3)}
+.dline{display:flex;align-items:baseline;justify-content:center;gap:6px;min-width:0}
+/* en-tête : jour, numéro et mois — même police, même taille */
+.dhead .dn,.dhead .dd,.dhead .dmo{font-family:var(--disp);font-size:13.5px;font-weight:700;letter-spacing:.5px;line-height:1.1;color:var(--ink)}
 .dhead.td{box-shadow:inset 0 -2px 0 var(--amber),0 1px 0 var(--sep)}
 .tpill{position:absolute;top:3px;right:4px;background:var(--amber);color:var(--ink);
   font-size:8px;font-weight:800;letter-spacing:.4px;padding:1px 5px;border-radius:99px}
@@ -141,8 +142,7 @@ main{flex:1;min-height:0;display:flex;
 .hbadge{position:absolute;top:3px;left:4px;width:12px;height:12px;color:var(--cross);display:none;opacity:.9}
 .hbadge svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .dhead.masque .hbadge{display:block}
-.dhead.masque .dd{color:var(--ink3)}
-.dhead.masque .dn,.dhead.masque .dmo{color:var(--ink3)}
+.dhead.masque .dn,.dhead.masque .dd,.dhead.masque .dmo{color:var(--ink3)}
 .grid.sy .dhead{box-shadow:0 1px 0 var(--sep),0 7px 12px -8px rgba(38,32,63,.28)}
 .grid.sy .dhead.td{box-shadow:inset 0 -2px 0 var(--amber),0 1px 0 var(--sep),0 7px 12px -8px rgba(38,32,63,.28)}
 .grid.sy .corner{box-shadow:1px 0 0 var(--sep),0 1px 0 var(--sep),0 7px 12px -8px rgba(38,32,63,.28)}
@@ -189,8 +189,8 @@ main{flex:1;min-height:0;display:flex;
 .act.cl:hover:not(:disabled){border-color:var(--cross);color:var(--cross);background:var(--cross-soft)}
 .act.x .i-x{display:none}
 .act.x:hover{border-color:var(--cross);color:var(--cross);background:#fff}
-.act.sp:hover{border-color:var(--amber-ink);color:var(--amber-ink);background:var(--amber-soft)}
-.act.mg:hover{border-color:var(--ink);color:var(--ink);background:var(--paper2)}
+.act.sp:hover:not(:disabled){border-color:var(--amber-ink);color:var(--amber-ink);background:var(--amber-soft)}
+.act.mg:hover:not(:disabled){border-color:var(--ink);color:var(--ink);background:var(--paper2)}
 .act.pop{animation:pop .3s cubic-bezier(.2,.7,.3,1.4)}
 @keyframes pop{40%{transform:scale(1.22)}}
 .cell.off .act.x{background:var(--cross);border-color:var(--cross);color:#FFF3EC;box-shadow:0 3px 10px -2px rgba(176,72,63,.55)}
@@ -230,8 +230,7 @@ noscript{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justi
   .acts{grid-template-columns:repeat(2,32px)}
   .act{width:32px;height:32px}
   .act svg{width:14px;height:14px}
-  .dhead .dd{font-size:15px}
-  .dline{gap:4px}
+  .dline{gap:5px}
   .gutter .g-start{font-size:12px}
   .hbadge,.hbadge svg{width:11px;height:11px}
   .btn-export .full{display:none}
@@ -245,9 +244,6 @@ noscript{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justi
   #todayBtn .tdot{display:none}
   #todayBtn .ico-today{display:block}
   .peek{padding:0 7px;gap:5px}
-}
-@media (max-width:480px){
-  .dhead .dmo{display:none}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
@@ -669,12 +665,14 @@ function makeCell(d,vi,s,e,hasNext,w){
   bc.disabled=vide;
   bc.setAttribute('aria-label',aria+', vider le créneau');
   bc.title='Vider ce créneau — efface le texte et la croix';
+  /* division : toujours présente, grisée quand le créneau est déjà d'une heure */
   const bs=cell.querySelector('.act.sp');
-  if(dur>1){const t=splitLabel(s,e);bs.setAttribute('aria-label',t);bs.title=t;}
-  else bs.remove();
+  if(dur>1){const t=splitLabel(s,e);bs.disabled=false;bs.setAttribute('aria-label',t);bs.title=t;}
+  else{bs.disabled=true;const t='Créneau d\'une heure — division impossible (déjà au minimum)';bs.setAttribute('aria-label',t);bs.title=t;}
+  /* fusion : toujours présente, grisée sur le dernier créneau du jour */
   const bm=cell.querySelector('.act.mg');
-  if(hasNext){const t='Fusionner '+rangeOf(s,e)+' avec le créneau suivant';bm.setAttribute('aria-label',t);bm.title=t;}
-  else bm.remove();
+  if(hasNext){const t='Fusionner '+rangeOf(s,e)+' avec le créneau suivant';bm.disabled=false;bm.setAttribute('aria-label',t);bm.title=t;}
+  else{bm.disabled=true;const t='Dernier créneau du jour — fusion impossible';bm.setAttribute('aria-label',t);bm.title=t;}
   return cell;
 }
 function renderCells(){
@@ -784,7 +782,12 @@ function mergePeriod(d,k){
   if(isEmptyCell(cur))merged={a:nx.a||'',x:!!nx.x};
   else if(isEmptyCell(nx))merged={a:cur.a||'',x:!!cur.x};
   else{
-    const a=[cur.a,nx.a].filter(function(s){return s&&s.trim();}).join(' — ');
+    const ta=(cur.a||'').trim(), tb=(nx.a||'').trim();
+    let a;
+    if(!ta)a=tb;
+    else if(!tb)a=ta;
+    else if(ta===tb)a=ta;                       /* identical → keep a single copy */
+    else a=ta+' — '+tb;                         /* different → concatenate, no loss */
     merged={a:a,x:!!(cur.x&&nx.x)};
   }
   w.cells[d+'-'+k]=merged;
@@ -943,7 +946,7 @@ function buildPrintHTML(){
   const titre='Semaine '+wk+' · '+fmtSpan(tue,sat);
 
   let heads='<th class="t">HEURE</th>';
-  VD.forEach(function(d){const date=addDays(monday,d);heads+='<th>'+DAYS[d]+' '+date.getDate()+'</th>';});
+  VD.forEach(function(d){const date=addDays(monday,d);heads+='<th>'+DAYS[d]+' '+date.getDate()+' '+MONTHS_S[date.getMonth()]+'</th>';});
 
   const covered={};VD.forEach(function(d){covered[d]=new Set();});
   let rowsHtml='';
