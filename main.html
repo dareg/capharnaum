@@ -11,9 +11,10 @@
 <!--
   Écran : CSS Grid (sticky + spans fiables), squelette statique, cellules clonées depuis <template>.
   Export PDF : feuille d'impression dédiée dans le document (window.print), identique partout.
-  Fusion à l'impression : périodes adjacentes de même libellé NON VIDE → une seule cellule rowspan.
-  Exception : les périodes sans texte (vides ou croisées) ne fusionnent jamais et apparaissent
-  exactement comme à l'écran. Les données ne sont jamais modifiées par l'export.
+  Titre : numéro de semaine + jours nommés (du mardi … au samedi …), sans sous-titre.
+  Fusion à l'impression : périodes adjacentes de même libellé NON VIDE → une seule cellule.
+  Les périodes sans texte (vides ou croisées) ne fusionnent jamais : elles suivent l'écran.
+  Pied de page : horodatage uniquement, sans légende explicative.
 -->
 <style>
 /* ============ JETONS ============ */
@@ -255,8 +256,7 @@ noscript{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justi
   #printSheet{display:block;font-family:Helvetica,Arial,sans-serif;color:#26203F}
   #printSheet *{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   #printSheet .head{border-bottom:1.5pt solid #26203F;padding-bottom:2mm;margin-bottom:3mm}
-  #printSheet h1{font-size:15pt;margin:0 0 1mm;font-weight:700;letter-spacing:.2pt}
-  #printSheet .sub{font-size:8.5pt;color:#5F5878;margin:0}
+  #printSheet h1{font-size:15pt;margin:0;font-weight:700;letter-spacing:.2pt}
   #printSheet table{width:100%;border-collapse:collapse;table-layout:fixed}
   #printSheet thead{display:table-header-group}
   #printSheet tr{page-break-inside:avoid;break-inside:avoid}
@@ -273,8 +273,7 @@ noscript{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justi
   #printSheet .a{font-weight:600;overflow-wrap:break-word;word-wrap:break-word}
   #printSheet .x{position:absolute;left:1.5mm;top:1.5mm;width:calc(100% - 3mm);height:calc(100% - 3mm);opacity:.55}
   #printSheet td.day .x{opacity:.62}
-  #printSheet footer{display:flex;justify-content:space-between;align-items:center;font-size:7.5pt;color:#5F5878;margin-top:3mm}
-  #printSheet .lg{display:flex;align-items:center;gap:2mm}
+  #printSheet footer{display:flex;justify-content:flex-end;align-items:center;font-size:7.5pt;color:#5F5878;margin-top:3mm}
 }
 </style>
 </head>
@@ -450,9 +449,21 @@ function spanCross(a,b){
     return a.getDate()+' '+MONTHS_S[a.getMonth()]+' – '+b.getDate()+' '+MONTHS_S[b.getMonth()]+' '+a.getFullYear();
   return null;
 }
-function fmtSpan(a,b){return spanCross(a,b)||(a.getDate()+' – '+b.getDate()+' '+MONTHS[a.getMonth()]+' '+a.getFullYear());}
 function fmtSpanShort(a,b){return spanCross(a,b)||(a.getDate()+' – '+b.getDate()+' '+MONTHS_S[a.getMonth()]+' '+a.getFullYear());}
 function shortSpan(a,b){return a.getDate()+' '+MONTHS_S[a.getMonth()]+' – '+b.getDate()+' '+MONTHS_S[b.getMonth()];}
+/* titre du PDF : jours nommés, du mardi … au samedi …
+   getDay() utilise Dimanche=0 ; DAYS est indexé Lundi=0 → on convertit avec (getDay()+6)%7,
+   comme mondayOf, pour obtenir le bon nom de jour. */
+function fmtSpanDays(a,b){
+  const da=DAYS[(a.getDay()+6)%7].toLowerCase(), db=DAYS[(b.getDay()+6)%7].toLowerCase();
+  if(a.getFullYear()!==b.getFullYear())
+    return 'du '+da+' '+a.getDate()+' '+MONTHS_S[a.getMonth()]+' '+a.getFullYear()+
+           ' au '+db+' '+b.getDate()+' '+MONTHS_S[b.getMonth()]+' '+b.getFullYear();
+  if(a.getMonth()!==b.getMonth())
+    return 'du '+da+' '+a.getDate()+' '+MONTHS_S[a.getMonth()]+
+           ' au '+db+' '+b.getDate()+' '+MONTHS_S[b.getMonth()]+' '+a.getFullYear();
+  return 'du '+da+' '+a.getDate()+' au '+db+' '+b.getDate()+' '+MONTHS[a.getMonth()]+' '+a.getFullYear();
+}
 const rangeOf=function(s,e){return P_START[s]+' – '+P_END[e-1];};
 /* règle de division : ≤ 3 h → créneaux d'une heure ; > 3 h → deux moitiés */
 function splitInserts(k,e){
@@ -466,6 +477,7 @@ function splitLabel(s,e){
   const h1=Math.floor(dur/2),h2=dur-h1;
   return 'Diviser '+rangeOf(s,e)+' en deux ('+h1+' h + '+h2+' h)';
 }
+const cellSel=function(d,k){return '[data-cell="'+d+'-'+k+'"]';};
 
 /* ================= ÉTAT ================= */
 let state={weeks:Object.create(null)};
@@ -717,12 +729,13 @@ function rerender(){
   if(a&&a.matches&&a.matches('.cell input[data-k]')){sig=a.dataset.d+'-'+a.dataset.k;ss=a.selectionStart;se=a.selectionEnd;}
   render();
   if(sig){
-    const el=grid.querySelector('[data-cell="'+sig+'"] .l1');
+    const p=sig.split('-');
+    const el=grid.querySelector(cellSel(+p[0],+p[1])+' .l1');
     if(el&&!el.disabled){el.focus();try{el.setSelectionRange(ss,se);}catch(_){}}
   }
 }
 function tryFocus(d,k){
-  const el=grid.querySelector('[data-cell="'+d+'-'+k+'"] .l1');
+  const el=grid.querySelector(cellSel(d,k)+' .l1');
   if(el&&!el.disabled){el.focus();const n=el.value.length;try{el.setSelectionRange(n,n);}catch(_){}return true;}
   return false;
 }
@@ -731,7 +744,7 @@ function tryFocus(d,k){
 function toggleCell(d,k){
   pushHistory('créneau croisé / rétabli');
   const c=ensureCell(d,k);c.x=!c.x;
-  const el=grid.querySelector('[data-cell="'+d+'-'+k+'"]');
+  const el=grid.querySelector(cellSel(d,k));
   if(el){
     const inp=el.querySelector('.l1');
     if(c.x){c.a='';if(inp)inp.value='';}
@@ -750,7 +763,7 @@ function clearPeriod(d,k){
   if(isEmptyCell(c))return;
   pushHistory('créneau vidé');
   w.cells[d+'-'+k]={a:'',x:false};
-  const el=grid.querySelector('[data-cell="'+d+'-'+k+'"]');
+  const el=grid.querySelector(cellSel(d,k));
   if(el){
     el.classList.remove('off');
     const inp=el.querySelector('.l1');
@@ -775,7 +788,7 @@ function splitPeriod(d,k){
     if(isEmptyCell(w.cells[kk]))w.cells[kk]={a:src.a||'',x:!!src.x};
   }
   markDirty();render();
-  const first=grid.querySelector('[data-cell="'+d+'-'+k+'"] .l1');
+  const first=grid.querySelector(cellSel(d,k)+' .l1');
   if(first&&!first.disabled)first.focus();
   announce(dur<=3?'Créneau divisé en créneaux d\'une heure':'Créneau divisé en deux');
 }
@@ -801,13 +814,13 @@ function mergePeriod(d,k){
   delete w.cells[d+'-'+next];                    /* pas de clé orpheline */
   w.parts[d]=starts.filter(function(_,j){return j!==i+1;});
   markDirty();render();
-  const first=grid.querySelector('[data-cell="'+d+'-"+k+""] .l1');
+  const first=grid.querySelector(cellSel(d,k)+' .l1');
   if(first&&!first.disabled)first.focus();
   announce('Créneaux fusionnés');
 }
 function focusNav(idx){
   if(idx<0||idx>=NAV.length){if(document.activeElement)document.activeElement.blur();return;}
-  const n=NAV[idx],el=grid.querySelector('[data-cell="'+n.d+'-'+n.k+'"]');
+  const n=NAV[idx],el=grid.querySelector(cellSel(n.d,n.k));
   if(!el)return;
   if(el.classList.contains('off')){focusNav(idx+(idx>navIdx?1:-1));return;}
   const input=el.querySelector('.l1');
@@ -944,9 +957,10 @@ function checkDay(){
 }
 
 /* ================= EXPORT PDF =================
-   Fusion à l'impression : périodes adjacentes de même libellé NON VIDE → une seule cellule.
-   Exception : les périodes sans texte (vides ou croisées) ne fusionnent jamais — elles
-   apparaissent exactement comme à l'écran. Les données restent inchangées. */
+   Titre : semaine + jours nommés (conversion getDay()→DAYS via (getDay()+6)%7), sans sous-titre.
+   Fusion : périodes adjacentes de même libellé NON VIDE → une seule cellule.
+   Les périodes sans texte (vides ou croisées) ne fusionnent jamais : elles suivent l'écran.
+   Pied de page : horodatage seul, sans légende. Les données restent inchangées. */
 function dayRuns(w,d){
   const starts=startsOf(w,d), runs=[];
   for(let i=0;i<starts.length;i++){
@@ -961,7 +975,7 @@ function dayRuns(w,d){
 function printMarkup(){
   const w=weekData(),wk=isoWeek(monday),now=new Date();
   const tue=addDays(monday,1),sat=addDays(monday,5);
-  const titre='Semaine '+wk+' · '+fmtSpan(tue,sat);
+  const titre='Semaine '+wk+' · '+fmtSpanDays(tue,sat);
 
   let heads='<th class="t">HEURE</th>';
   VD.forEach(function(d){const date=addDays(monday,d);heads+='<th>'+DAYS[d]+' '+date.getDate()+' '+MONTHS_S[date.getMonth()]+'</th>';});
@@ -982,10 +996,9 @@ function printMarkup(){
     rowsHtml+='</tr>';
   }
   const stamp='Généré le '+now.getDate()+' '+MONTHS_S[now.getMonth()]+' '+now.getFullYear()+' à '+pad(now.getHours())+':'+pad(now.getMinutes());
-  const crossSmall='<svg width="14" height="9" viewBox="0 0 22 14" aria-hidden="true"><rect x=".5" y=".5" width="21" height="13" rx="2" fill="#EDE8DE" stroke="#B0483F" stroke-opacity=".45"/><path d="M2.5 2.5 19.5 11.5M19.5 2.5 2.5 11.5" stroke="#B0483F" stroke-width="1.2" opacity=".75"/></svg>';
-  return '<div class="head"><h1>'+esc(titre)+'</h1><p class="sub">09:30 – 23:30 · du mardi au samedi</p></div>'+
+  return '<div class="head"><h1>'+esc(titre)+'</h1></div>'+
     '<table><thead><tr>'+heads+'</tr></thead><tbody>'+rowsHtml+'</tbody></table>'+
-    '<footer><span class="lg">'+crossSmall+' Croisé = volontairement non attribué (créneau ou journée entière)</span><span>'+stamp+'</span></footer>';
+    '<footer><span>'+stamp+'</span></footer>';
 }
 function buildPrintSheet(){printSheet.innerHTML=printMarkup();}
 window.addEventListener('beforeprint',buildPrintSheet);
