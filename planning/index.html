@@ -5,16 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#F1ECE1">
 <meta name="description" content="Outil simple pour planifier sa semaine, du mardi au samedi, de 09:30 à 23:30, et l'exporter en PDF. Fonctionne entièrement hors ligne.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src blob:; font-src 'self' data:; base-uri 'none'; form-action 'none'">
 <title>Emploi du temps</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2326203F'/><path d='M12 6v20M20 6v20M6 12h20M6 20h20' stroke='%23F1ECE1' stroke-width='1.8' opacity='.85'/><circle cx='24' cy='8' r='3' fill='%23F59E0B'/></svg>">
 <!--
-  Écran : CSS Grid (sticky + spans fiables), squelette statique, cellules clonées depuis <template>.
-  Export PDF : feuille d'impression dédiée dans le document (window.print), identique partout.
-  Titre : numéro de semaine + jours nommés (du mardi … au samedi …), sans sous-titre.
-  Fusion à l'impression : périodes adjacentes de même libellé NON VIDE → une seule cellule.
-  Les périodes sans texte (vides ou croisées) ne fusionnent jamais : elles suivent l'écran.
-  Pied de page : horodatage uniquement, sans légende explicative.
+  Export PDF via jsPDF (dessin vectoriel, indépendant du moteur d'impression du navigateur).
+  Fichier requis dans le même dossier : jspdf.umd.min.js  (jsPDF 2.x, build UMD).
+  Écran : CSS Grid, squelette statique, cellules clonées depuis <template>.
+  PDF : périodes adjacentes de même libellé NON VIDE fusionnées ; les périodes sans texte
+  (vides ou croisées) suivent l'écran. Titre = semaine + jours nommés. Pied = horodatage seul.
 -->
 <style>
 /* ============ JETONS ============ */
@@ -246,35 +245,6 @@ noscript{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justi
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
-
-/* ============ FEUILLE D'IMPRESSION (PDF) — masquée à l'écran ============ */
-#printSheet{display:none}
-@media print{
-  @page{size:A4 landscape;margin:8mm}
-  html,body{height:auto;overflow:visible;background:#fff}
-  .app,.sr-only,noscript{display:none!important}
-  #printSheet{display:block;font-family:Helvetica,Arial,sans-serif;color:#26203F}
-  #printSheet *{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}
-  #printSheet .head{border-bottom:1.5pt solid #26203F;padding-bottom:2mm;margin-bottom:3mm}
-  #printSheet h1{font-size:15pt;margin:0;font-weight:700;letter-spacing:.2pt}
-  #printSheet table{width:100%;border-collapse:collapse;table-layout:fixed}
-  #printSheet thead{display:table-header-group}
-  #printSheet tr{page-break-inside:avoid;break-inside:avoid}
-  #printSheet thead tr{height:9mm}
-  #printSheet th{background:#26203F;color:#fff;font-size:10pt;font-weight:700;padding:1.5mm 1mm;
-    border:0.5pt solid #26203F;text-align:center;vertical-align:middle}
-  #printSheet th.t{width:20mm;font-size:8.5pt;letter-spacing:.5pt}
-  #printSheet td{border:0.5pt solid #C7B89C;font-size:11pt;line-height:1.15;padding:1mm 2mm;
-    text-align:center;vertical-align:middle;position:relative;background:#fff}
-  #printSheet td.t{background:#F3EDE1;font-family:"Courier New",monospace;width:20mm;font-size:9pt;height:11mm}
-  #printSheet td.t b{font-size:9.5pt;display:block}
-  #printSheet td.t span{font-size:7pt;color:#5F5878}
-  #printSheet td.off{background:#EDE8DE;color:#67625A}
-  #printSheet .a{font-weight:600;overflow-wrap:break-word;word-wrap:break-word}
-  #printSheet .x{position:absolute;left:1.5mm;top:1.5mm;width:calc(100% - 3mm);height:calc(100% - 3mm);opacity:.55}
-  #printSheet td.day .x{opacity:.62}
-  #printSheet footer{display:flex;justify-content:flex-end;align-items:center;font-size:7.5pt;color:#5F5878;margin-top:3mm}
-}
 </style>
 </head>
 <body>
@@ -317,7 +287,7 @@ noscript{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justi
               <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>
               <span class="lbl-opt">Effacer</span>
             </button>
-            <button class="btn-export" id="exportBtn" type="button" title="Ouvrir l'aperçu d'impression — choisissez « Enregistrer en PDF » · les périodes adjacentes de même libellé sont fusionnées ; les créneaux sans texte restent séparés, comme à l'écran">
+            <button class="btn-export" id="exportBtn" type="button" title="Télécharger le PDF — les périodes adjacentes de même libellé sont fusionnées ; les créneaux sans texte restent séparés, comme à l'écran">
               <svg viewBox="0 0 24 24" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v10m0 0 4-4m-4 4-4-4"/><path d="M4 17v3h16v-3"/></svg>
               <span class="full">Exporter&nbsp;PDF</span><span class="short">PDF</span>
             </button>
@@ -378,9 +348,6 @@ noscript{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justi
   </main>
 </div>
 
-<!-- Feuille d'impression : remplie avant chaque impression, invisible à l'écran -->
-<div id="printSheet" aria-hidden="true"></div>
-
 <!-- Modèle de cellule : source unique de la structure, cloné et rempli par le JS -->
 <template id="cellTpl">
   <div class="cell">
@@ -408,6 +375,9 @@ noscript{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justi
 
 <noscript><div>Cette application nécessite JavaScript.<br>Veuillez l'activer puis recharger la page.</div></noscript>
 
+<!-- jsPDF : à déposer dans le même dossier que cette page -->
+<script src="jspdf.umd.min.js"></script>
+
 <script>
 (function(){
 'use strict';
@@ -422,14 +392,12 @@ const BLOCKS=[{s:0,e:3},{s:3,e:6},{s:6,e:9},{s:9,e:12},{s:12,e:14}];
 const DEF_STARTS=BLOCKS.map(b=>b.s);
 const LS_KEY='emploi-du-temps.v4', LS_V3='emploi-du-temps.v3', LS_V2='emploi-du-temps.v2', LS_V1='emploi-du-temps.v1';
 const KEY_RE=/^\d{4}-\d{2}-\d{2}$/;
-const CROSS_SVG='<svg class="x" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M0 0 100 100M100 0 0 100" stroke="#B0483F" stroke-width="1.6" fill="none" vector-effect="non-scaling-stroke"/></svg>';
 
 const pad=function(n){return String(n).padStart(2,'0');};
 const tLabel=function(m){return pad(Math.floor(m/60))+':'+pad(m%60);};
 const P_START=Array.from({length:N_P},function(_,i){return tLabel(START_MIN+i*60);});
 const P_END=Array.from({length:N_P},function(_,i){return tLabel(START_MIN+(i+1)*60);});
 const defParts=function(){const o={};VD.forEach(function(d){o[d]=DEF_STARTS.slice();});return o;};
-const esc=function(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');};
 const clone=function(o){return o===undefined?undefined:JSON.parse(JSON.stringify(o));};
 const fmtKey=function(d){return String(d.getFullYear()).padStart(4,'0')+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());};
 const fmtPick=function(d){return d.getDate()+' '+MONTHS_S[d.getMonth()]+' '+d.getFullYear();};
@@ -451,9 +419,7 @@ function spanCross(a,b){
 }
 function fmtSpanShort(a,b){return spanCross(a,b)||(a.getDate()+' – '+b.getDate()+' '+MONTHS_S[a.getMonth()]+' '+a.getFullYear());}
 function shortSpan(a,b){return a.getDate()+' '+MONTHS_S[a.getMonth()]+' – '+b.getDate()+' '+MONTHS_S[b.getMonth()];}
-/* titre du PDF : jours nommés, du mardi … au samedi …
-   getDay() utilise Dimanche=0 ; DAYS est indexé Lundi=0 → on convertit avec (getDay()+6)%7,
-   comme mondayOf, pour obtenir le bon nom de jour. */
+/* titre du PDF : jours nommés ; getDay() Dimanche=0 → DAYS Lundi=0 via (getDay()+6)%7 */
 function fmtSpanDays(a,b){
   const da=DAYS[(a.getDay()+6)%7].toLowerCase(), db=DAYS[(b.getDay()+6)%7].toLowerCase();
   if(a.getFullYear()!==b.getFullYear())
@@ -465,7 +431,6 @@ function fmtSpanDays(a,b){
   return 'du '+da+' '+a.getDate()+' au '+db+' '+b.getDate()+' '+MONTHS[a.getMonth()]+' '+a.getFullYear();
 }
 const rangeOf=function(s,e){return P_START[s]+' – '+P_END[e-1];};
-/* règle de division : ≤ 3 h → créneaux d'une heure ; > 3 h → deux moitiés */
 function splitInserts(k,e){
   const dur=e-k;
   if(dur<=3){const a=[];for(let q=k+1;q<e;q++)a.push(q);return a;}
@@ -490,7 +455,7 @@ const $=function(id){return document.getElementById(id);};
 const grid=$('grid'), cellTpl=$('cellTpl'), scroller=$('scroller'), pick=$('pick'), peekVal=$('peekVal'),
       wkNum=$('wkNum'), wkRange=$('wkRange'), weekTitle=$('weekTitle'),
       undoBtn=$('undoBtn'), clearBtn=$('clearBtn'),
-      exportBtn=$('exportBtn'), live=$('live'), memWarn=$('memWarn'), printSheet=$('printSheet');
+      exportBtn=$('exportBtn'), live=$('live'), memWarn=$('memWarn');
 const HEADS={};VD.forEach(function(d){HEADS[d]=grid.querySelector('[data-day="'+d+'"]');});
 
 function announce(msg){live.textContent='';live.textContent=msg;}
@@ -537,9 +502,9 @@ function normWeek(w){
   const cells=Object.create(null);
   if(w.cells&&typeof w.cells==='object'){
     for(const kk of Object.keys(w.cells)){
-      if(!valid.has(kk))continue;                 /* purge les clés orphelines */
+      if(!valid.has(kk))continue;
       const c=cleanCell(w.cells[kk]);
-      if(c.a||c.x)cells[kk]=c;                    /* purge les cases vides */
+      if(c.a||c.x)cells[kk]=c;
     }
   }
   w.parts=parts;w.cells=cells;
@@ -661,7 +626,6 @@ function syncClear(el,c){
   const b=el&&el.querySelector('.act.cl');if(!b)return;
   b.disabled=isEmptyCell(c);
 }
-/* clone le <template> et le remplit — aucune concaténation HTML de données utilisateur */
 function makeCell(d,vi,s,e,hasNext,w){
   const c=w.cells[d+'-'+s]||{}, off=!!c.x, dur=e-s, vide=isEmptyCell(c);
   const aria=DAYS[d]+' '+rangeOf(s,e);
@@ -685,11 +649,9 @@ function makeCell(d,vi,s,e,hasNext,w){
   bc.disabled=vide;
   bc.setAttribute('aria-label',aria+', vider le créneau');
   bc.title='Vider ce créneau — efface le texte et la croix';
-  /* division : toujours présente, grisée quand le créneau est déjà d'une heure */
   const bs=cell.querySelector('.act.sp');
   if(dur>1){const t=splitLabel(s,e);bs.disabled=false;bs.setAttribute('aria-label',t);bs.title=t;}
   else{bs.disabled=true;const t='Créneau d\'une heure — division impossible (déjà au minimum)';bs.setAttribute('aria-label',t);bs.title=t;}
-  /* fusion : toujours présente, grisée sur le dernier créneau du jour */
   const bm=cell.querySelector('.act.mg');
   if(hasNext){const t='Fusionner '+rangeOf(s,e)+' avec le créneau suivant';bm.disabled=false;bm.setAttribute('aria-label',t);bm.title=t;}
   else{bm.disabled=true;const t='Dernier créneau du jour — fusion impossible';bm.setAttribute('aria-label',t);bm.title=t;}
@@ -704,7 +666,7 @@ function renderCells(){
     starts.forEach(function(s,i){
       const e=endOf(starts,i);
       grid.appendChild(makeCell(d,vi,s,e,i<starts.length-1,w));
-      NAV.push({d:d,k:s});                        /* ordre jour-par-jour pour Entrée */
+      NAV.push({d:d,k:s});
     });
   });
   updateBadges();
@@ -722,7 +684,6 @@ function render(animate){
   });
   renderCells();
 }
-/* re-rendu en préservant le focus et la sélection (minuit, sync multi-onglets, annulation) */
 function rerender(){
   const a=document.activeElement;
   let sig=null,ss=null,se=null;
@@ -806,12 +767,12 @@ function mergePeriod(d,k){
     let a;
     if(!ta)a=tb;
     else if(!tb)a=ta;
-    else if(ta===tb)a=ta;                       /* identiques → une seule copie */
-    else a=ta+' — '+tb;                         /* différents → concaténation, sans perte */
+    else if(ta===tb)a=ta;
+    else a=ta+' — '+tb;
     merged={a:a,x:!!(cur.x&&nx.x)};
   }
   w.cells[d+'-'+k]=merged;
-  delete w.cells[d+'-'+next];                    /* pas de clé orpheline */
+  delete w.cells[d+'-'+next];
   w.parts[d]=starts.filter(function(_,j){return j!==i+1;});
   markDirty();render();
   const first=grid.querySelector(cellSel(d,k)+' .l1');
@@ -874,7 +835,6 @@ grid.addEventListener('keydown',function(e){
     toggleCell(p[0],p[1]);return;
   }
   if(e.key==='Escape'){if(t.blur)t.blur();return;}
-  /* navigation aux flèches */
   if(t.matches('input[data-k]')&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&
      (e.key==='ArrowUp'||e.key==='ArrowDown'||e.key==='ArrowLeft'||e.key==='ArrowRight')){
     const d=+t.dataset.d,k=+t.dataset.k,w=weekData(),starts=startsOf(w,d),i=starts.indexOf(k);
@@ -912,9 +872,9 @@ function openPicker(){
 }
 pick.addEventListener('click',openPicker);
 pick.addEventListener('keydown',function(e){
-  if(e.key==='Tab')return;                                   /* laisse la navigation au clavier */
+  if(e.key==='Tab')return;
   if(e.key==='Enter'||e.key===' '||e.key==='ArrowDown'){e.preventDefault();openPicker();return;}
-  e.preventDefault();                                        /* interdit la saisie manuelle */
+  e.preventDefault();
 });
 pick.addEventListener('paste',function(e){e.preventDefault();});
 pick.addEventListener('drop',function(e){e.preventDefault();});
@@ -956,60 +916,119 @@ function checkDay(){
   if(tk!==lastTodayKey){lastTodayKey=tk;rerender();}
 }
 
-/* ================= EXPORT PDF =================
-   Titre : semaine + jours nommés (conversion getDay()→DAYS via (getDay()+6)%7), sans sous-titre.
+/* ================= EXPORT PDF (jsPDF, dessin vectoriel) =================
    Fusion : périodes adjacentes de même libellé NON VIDE → une seule cellule.
    Les périodes sans texte (vides ou croisées) ne fusionnent jamais : elles suivent l'écran.
-   Pied de page : horodatage seul, sans légende. Les données restent inchangées. */
+   Titre = semaine + jours nommés. Pied = horodatage seul. */
 function dayRuns(w,d){
   const starts=startsOf(w,d), runs=[];
   for(let i=0;i<starts.length;i++){
     const s=starts[i], e=endOf(starts,i), c=w.cells[d+'-'+s]||{a:'',x:false};
     const a=(c.a||'').trim(), x=!!c.x;
     const last=runs[runs.length-1];
-    if(last && a!=='' && last.a===a && last.x===x)last.e=e;   /* même libellé non vide → fusion */
-    else runs.push({s:s,e:e,a:a,x:x});                        /* sans texte → jamais fusionné */
+    if(last && a!=='' && last.a===a && last.x===x)last.e=e;
+    else runs.push({s:s,e:e,a:a,x:x});
   }
   return runs;
 }
-function printMarkup(){
+/* les polices standard PDF sont limitées : on replie les caractères hors Latin-1 */
+const pdfSafe=function(s){
+  return String(s)
+    .replace(/[—–]/g,'-').replace(/…/g,'...')
+    .replace(/[’‘]/g,"'").replace(/[“”]/g,'"')
+    .replace(/œ/g,'oe').replace(/Œ/g,'OE').replace(/€/g,'EUR')
+    .replace(/ /g,' ');
+};
+function pdfFit(doc,text,x,y,w,h){
+  const pad=2, maxW=w-2*pad, maxH=h-2*pad;
+  let sz=11, lines, lh;
+  for(;;){
+    doc.setFontSize(sz);doc.setFont('helvetica','bold');
+    lines=doc.splitTextToSize(pdfSafe(text),maxW);
+    lh=sz*0.3528*1.15;
+    if(lines.length*lh<=maxH||sz<=6)break;
+    sz-=0.5;
+  }
+  const total=lines.length*lh;
+  let cy=y+(h-total)/2+lh/2;
+  for(const ln of lines){doc.text(ln,x+w/2,cy,{align:'center',baseline:'middle'});cy+=lh;}
+}
+function exportPDF(){
+  if(!window.jspdf||!window.jspdf.jsPDF){
+    alert('La bibliothèque jsPDF est introuvable.\nPlacez jspdf.umd.min.js dans le même dossier que cette page.');
+    return;
+  }
+  const jsPDF=window.jspdf.jsPDF;
+  const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4',compress:true});
+  const W=297,H=210,M=8,timeW=20,headH=9,rowH=11;
+  const dayW=(W-2*M-timeW)/5;
   const w=weekData(),wk=isoWeek(monday),now=new Date();
   const tue=addDays(monday,1),sat=addDays(monday,5);
   const titre='Semaine '+wk+' · '+fmtSpanDays(tue,sat);
+  const C={ink:[38,32,63],sep:[199,184,156],paper:[243,237,225],off:[237,232,222],
+           offink:[103,98,90],cross:[203,144,135],ink2:[95,88,120],white:[255,255,255]};
+  const fill=function(c){doc.setFillColor(c[0],c[1],c[2]);};
+  const stroke=function(c){doc.setDrawColor(c[0],c[1],c[2]);};
+  const txt=function(c){doc.setTextColor(c[0],c[1],c[2]);};
+  const setF=function(sz,st){doc.setFontSize(sz);doc.setFont('helvetica',st||'normal');};
 
-  let heads='<th class="t">HEURE</th>';
-  VD.forEach(function(d){const date=addDays(monday,d);heads+='<th>'+DAYS[d]+' '+date.getDate()+' '+MONTHS_S[date.getMonth()]+'</th>';});
+  /* titre + filet */
+  setF(15,'bold');txt(C.ink);
+  doc.text(pdfSafe(titre),M,M+5);
+  stroke(C.ink);doc.setLineWidth(0.53);doc.line(M,M+7.5,W-M,M+7.5);
+  const top=M+10.5, bodyY=top+headH;
 
-  const runAt={};
-  VD.forEach(function(d){const m=new Map();dayRuns(w,d).forEach(function(r){m.set(r.s,r);});runAt[d]=m;});
-  const covered={};VD.forEach(function(d){covered[d]=new Set();});
-  let rowsHtml='';
-  for(let p=0;p<N_P;p++){
-    rowsHtml+='<tr><td class="t"><b>'+P_START[p]+'</b><span>– '+P_END[p]+'</span></td>';
-    for(const d of VD){
-      if(covered[d].has(p))continue;
-      const r=runAt[d].get(p);
-      for(let q=p;q<r.e;q++)covered[d].add(q);
-      const dur=r.e-p, whole=(p===0&&dur===N_P);
-      rowsHtml+='<td class="'+(r.x?'off':'')+(whole?' day':'')+'" rowspan="'+dur+'"><div class="a">'+esc(r.a)+'</div>'+(r.x?CROSS_SVG:'')+'</td>';
-    }
-    rowsHtml+='</tr>';
+  /* en-tête */
+  const heads=['HEURE'];
+  VD.forEach(function(d){const dt=addDays(monday,d);heads.push(DAYS[d]+' '+dt.getDate()+' '+MONTHS_S[dt.getMonth()]);});
+  for(let c=0;c<6;c++){
+    const x=c===0?M:M+timeW+(c-1)*dayW, cw=c===0?timeW:dayW;
+    fill(C.ink);stroke(C.ink);doc.setLineWidth(0.18);
+    doc.rect(x,top,cw,headH,'FD');
+    txt(C.white);setF(c===0?8.5:10,'bold');
+    doc.text(pdfSafe(heads[c]),x+cw/2,top+headH/2,{align:'center',baseline:'middle'});
   }
+
+  /* colonne horaire */
+  for(let p=0;p<N_P;p++){
+    const y=bodyY+p*rowH;
+    fill(C.paper);stroke(C.sep);doc.setLineWidth(0.18);
+    doc.rect(M,y,timeW,rowH,'FD');
+    txt(C.ink);setF(9.5,'bold');
+    doc.text(P_START[p],M+timeW/2,y+rowH/2-1.4,{align:'center',baseline:'middle'});
+    txt(C.ink2);setF(7,'normal');
+    doc.text(pdfSafe('– '+P_END[p]),M+timeW/2,y+rowH/2+2.2,{align:'center',baseline:'middle'});
+  }
+
+  /* cellules des jours */
+  VD.forEach(function(d,vi){
+    const x=M+timeW+vi*dayW;
+    dayRuns(w,d).forEach(function(r){
+      const y=bodyY+r.s*rowH, h=(r.e-r.s)*rowH;
+      fill(r.x?C.off:C.white);stroke(C.sep);doc.setLineWidth(0.18);
+      doc.rect(x,y,dayW,h,'FD');
+      if(r.a){txt(r.x?C.offink:C.ink);pdfFit(doc,r.a,x,y,dayW,h);}
+      if(r.x){
+        stroke(C.cross);doc.setLineWidth(0.4);
+        doc.line(x+1.5,y+1.5,x+dayW-1.5,y+h-1.5);
+        doc.line(x+dayW-1.5,y+1.5,x+1.5,y+h-1.5);
+      }
+    });
+  });
+
+  /* pied : horodatage seul */
   const stamp='Généré le '+now.getDate()+' '+MONTHS_S[now.getMonth()]+' '+now.getFullYear()+' à '+pad(now.getHours())+':'+pad(now.getMinutes());
-  return '<div class="head"><h1>'+esc(titre)+'</h1></div>'+
-    '<table><thead><tr>'+heads+'</tr></thead><tbody>'+rowsHtml+'</tbody></table>'+
-    '<footer><span>'+stamp+'</span></footer>';
+  setF(7.5,'normal');txt(C.ink2);
+  doc.text(pdfSafe(stamp),W-M,bodyY+N_P*rowH+4,{align:'right'});
+
+  doc.save('semaine-'+wk+'-'+key+'.pdf');
 }
-function buildPrintSheet(){printSheet.innerHTML=printMarkup();}
-window.addEventListener('beforeprint',buildPrintSheet);
 exportBtn.addEventListener('click',function(){
   if(printing)return;
   printing=true;exportBtn.disabled=true;
-  buildPrintSheet();
-  const done=function(){if(!printing)return;printing=false;exportBtn.disabled=false;};
-  window.addEventListener('afterprint',done,{once:true});
-  try{window.print();}catch(e){}
-  setTimeout(done,1000);
+  try{exportPDF();announce('PDF généré');}
+  catch(e){alert('Échec de la génération du PDF.');}
+  printing=false;exportBtn.disabled=false;
 });
 
 /* ================= GLOBAL ================= */
@@ -1020,7 +1039,6 @@ scroller.addEventListener('scroll',function(){
 window.addEventListener('beforeunload',flush);
 window.addEventListener('pagehide',flush);
 document.addEventListener('visibilitychange',function(){if(document.hidden)flush();else checkDay();});
-/* synchronisation multi-onglets : on adopte l'état distant, sauf les semaines en cours d'édition locale */
 window.addEventListener('storage',function(e){
   if(e.key!==LS_KEY||memoryMode||!e.newValue)return;
   let inc;try{inc=JSON.parse(e.newValue);}catch(_){return;}
